@@ -443,7 +443,32 @@ internal sealed class OverlayForm : Form
         if (fg == IntPtr.Zero || fg == Handle) return false;
         if (ShellClasses.Contains(Native.GetClassName(fg))) return false;
         if (!Native.GetWindowRect(fg, out var r)) return false;
-        return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom;
+        return r.Left <= monitor.Left && r.Top <= monitor.Top && r.Right >= monitor.Right && r.Bottom >= monitor.Bottom
+            && !IsScreenCapture(Native.WindowProcessPath(fg));
+    }
+
+    // The clipping surface covers the monitor but should not hide the overlay being captured.
+    private static bool IsScreenCapture(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return false;
+        string file = Path.GetFileName(path);
+        bool host = file.Equals("ScreenClippingHost.exe", StringComparison.OrdinalIgnoreCase);
+        if (!host && !file.Equals("SnippingTool.exe", StringComparison.OrdinalIgnoreCase)) return false;
+
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        if (host && windows.Length > 0 &&
+            (path.Equals(Path.Combine(windows, "System32", file), StringComparison.OrdinalIgnoreCase) ||
+             path.StartsWith(Path.Combine(windows, "SystemApps") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)))
+            return true;
+
+        string programs = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string apps = Path.Combine(programs, "WindowsApps") + Path.DirectorySeparatorChar;
+        if (programs.Length == 0 || !path.StartsWith(apps, StringComparison.OrdinalIgnoreCase)) return false;
+        int end = path.IndexOf(Path.DirectorySeparatorChar, apps.Length);
+        if (end < 0) return false;
+        string package = path[apps.Length..end];
+        return package.StartsWith("Microsoft.ScreenSketch_", StringComparison.OrdinalIgnoreCase)
+            && package.EndsWith("__8wekyb3d8bbwe", StringComparison.OrdinalIgnoreCase);
     }
 
     // ---------------------------------------------------------------- drawing
