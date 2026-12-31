@@ -73,6 +73,26 @@ internal static class Native
     public static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+    [DllImport("kernel32.dll")]
+    private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        uint flags, StringBuilder name, ref uint size);
+
+    public static string? WindowProcessPath(IntPtr hwnd)
+    {
+        if (GetWindowThreadProcessId(hwnd, out uint pid) == 0) return null;
+        using var process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (process.IsInvalid) return null;
+        var name = new StringBuilder(512);
+        uint size = (uint)name.Capacity;
+        return QueryFullProcessImageName(process, 0, name, ref size) ? name.ToString() : null;
+    }
+
+    [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool SetForegroundWindow(IntPtr hwnd);
 
