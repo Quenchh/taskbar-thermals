@@ -207,7 +207,7 @@ internal static class Native
     }
 
     /// <summary>Pushes a bitmap with per-pixel alpha to a WS_EX_LAYERED window and moves it to <paramref name="pos"/>.</summary>
-    public static unsafe void UpdateLayered(IntPtr hwnd, Bitmap bmp, Point pos)
+    public static unsafe bool UpdateLayered(IntPtr hwnd, Bitmap bmp, Point pos)
     {
         int w = bmp.Width, h = bmp.Height;
         IntPtr screenDc = GetDC(IntPtr.Zero);
@@ -241,7 +241,7 @@ internal static class Native
             var size = new SIZE(w, h);
             var src = new POINT(0, 0);
             var blend = new BLENDFUNCTION { SourceConstantAlpha = 255, AlphaFormat = 1 /* AC_SRC_ALPHA */ };
-            UpdateLayeredWindow(hwnd, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2 /* ULW_ALPHA */);
+            return UpdateLayeredWindow(hwnd, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2 /* ULW_ALPHA */);
         }
         finally
         {

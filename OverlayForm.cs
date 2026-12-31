@@ -7,10 +7,10 @@ namespace TaskbarThermals;
 
 /// <summary>
 /// Borderless, per-pixel-alpha window that sits on top of the Windows 11 taskbar.
-/// Win11 dropped deskband support, so overlaying the taskbar is the only way to "embed" into it.
+/// The form remains available as a fallback if the taskbar rejects its child surface.
 /// Also owns the tray icon, notifications, the detail panel and the settings window.
 /// </summary>
-internal sealed class OverlayForm : Form
+internal sealed partial class OverlayForm : Form
 {
     // Shell windows that cover the whole screen without being a real full-screen app.
     private static readonly HashSet<string> ShellClasses = new(StringComparer.Ordinal)
@@ -57,6 +57,16 @@ internal sealed class OverlayForm : Form
     private bool _needsLayout = true;
     private Size _size;
     private Point _pos;
+    private TaskbarSurface? _surface;
+    private IntPtr _failedTray;
+
+    private void ReleaseSurface()
+    {
+        var old = _surface;
+        _surface = null;
+        old?.Dispose();
+        _hover = _dragging = false;
+    }
     private Font? _labelFont, _valueFont;
     private List<Block> _blocks = new();
 
@@ -112,7 +122,7 @@ internal sealed class OverlayForm : Form
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
-        UpdatePlacement();
+        Post(UpdatePlacement);
         _tray.Visible = true;
 
         // Clicking the taskbar raises it above us; re-assert topmost immediately instead of waiting for the timer.
@@ -131,6 +141,7 @@ internal sealed class OverlayForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         _placementTimer.Stop();
+        ReleaseSurface();
         _updateTimer.Stop();
         if (_winEventHook != IntPtr.Zero) Native.UnhookWinEvent(_winEventHook);
         _tray.Visible = false;
@@ -377,10 +388,13 @@ internal sealed class OverlayForm : Form
         IntPtr tray = Native.FindWindow("Shell_TrayWnd", null);
         if (tray == IntPtr.Zero || !Native.GetWindowRect(tray, out var rc))
         {
+            if (_surface != null) ReleaseSurface();
             Visible = false;
             return;
         }
 
+        if (_surface != null && !_surface.AttachedTo(tray)) ReleaseSurface();
+        if (tray != _failedTray) _failedTray = IntPtr.Zero;
         var taskbar = rc.ToRectangle();
         var monitor = Screen.FromRectangle(taskbar).Bounds;
         int dpi = (int)Native.GetDpiForWindow(tray);
@@ -399,21 +413,28 @@ internal sealed class OverlayForm : Form
         var visibleBar = Rectangle.Intersect(taskbar, monitor);
         if (visibleBar.Height < Px(20) || IsFullscreenAppActive(monitor))
         {
+            if (_surface != null) ReleaseSurface();
             Visible = false;
             return;
         }
 
         var pos = new Point(_dragging ? _pos.X : ComputeX(tray), taskbar.Top + (taskbar.Height - _size.Height) / 2);
-        if (relayout || pos != _pos)
+        bool repaint = relayout || pos != _pos;
+        _pos = pos;
+        if (_surface == null && _failedTray != tray)
         {
-            _pos = pos;
-            Render();
+            _surface = new TaskbarSurface(tray, this);
+            repaint = true;
+        }
+        if (repaint || (_surface == null && !Visible)) Render();
+        if (_surface != null)
+        {
+            Visible = false;
+            return;
         }
 
-        // Our own context menu overlaps us; don't jump above it.
         if (!_menu.Visible)
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
-
         Visible = true;
     }
 
@@ -540,6 +561,16 @@ internal sealed class OverlayForm : Form
             }
         }
 
+        if (_surface != null)
+        {
+            try
+            {
+                if (_surface.Draw(bmp, _pos, _taskbar)) return;
+            }
+            catch (System.ComponentModel.Win32Exception) { /* Explorer may be restarting. */ }
+            _failedTray = Native.FindWindow("Shell_TrayWnd", null);
+            ReleaseSurface();
+        }
         Native.UpdateLayered(Handle, bmp, _pos);
     }
 
@@ -627,7 +658,8 @@ internal sealed class OverlayForm : Form
         if (x == _pos.X) return;
         _dragMoved = true;
         _pos.X = x;
-        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, _pos.X, _pos.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+        if (_surface != null) Render();
+        else Native.SetWindowPos(Handle, Native.HWND_TOPMOST, _pos.X, _pos.Y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
