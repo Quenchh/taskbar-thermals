@@ -18,6 +18,8 @@ Live CPU and GPU temperature and usage right on the Windows 11 taskbar — plus 
 - **Update check** — once a day, tells you when a new release is out.
 - English and Turkish UI (follows the Windows display language, or pick one in settings), dark and light theme, per-monitor DPI aware, drag to reposition, starts with Windows.
 
+On hybrid laptops with one NVIDIA GPU and an Intel or AMD display adapter, the overlay waits for Windows to report GPU activity before reading NVIDIA sensors. GPU values show dashes while the card is idle or activity data is unavailable. GPU temperature alerts also pause during that time. The explicit `--dump` diagnostic still opens all sensors and may wake the GPU.
+
 ## Requirements
 
 - Windows 11, x64 (Windows 10 will likely work but is untested)

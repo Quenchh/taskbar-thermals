@@ -15,6 +15,9 @@ internal static class Program
 
         switch (args.FirstOrDefault())
         {
+            case "--gpu-worker":
+                return args.Length == 3 && ulong.TryParse(args[2], out var luid)
+                    ? GpuSensorProcess.RunWorker(args[1], luid) : 1;
             case "--dump":
                 return Dump(args.Length > 1 ? args[1] : Path.Combine(AppPaths.Dir, "sensors.txt"));
             case "--preview":
@@ -72,7 +75,7 @@ internal static class Program
         w.WriteLine($"Elevated: {IsElevated()}");
         try
         {
-            using var sensors = new SensorReader();
+            using var sensors = new SensorReader(includeIdleGpu: true);
             sensors.Read();
             Thread.Sleep(1000);
             w.WriteLine($"CPU: {sensors.CpuName}  GPU: {sensors.GpuName}");
